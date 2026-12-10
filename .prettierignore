@@ -1,0 +1,5 @@
+src/generated/
+prisma/migrations/
+dist/
+coverage/
+package-lock.json

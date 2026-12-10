@@ -1,0 +1,275 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "cjs"
+  importFileExtension = ""
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum QuestionStatus {
+  DRAFT
+  REVIEW
+  APPROVED
+  PUBLISHED
+  ARCHIVED
+}
+
+enum Difficulty {
+  EASY
+  MEDIUM
+  HARD
+}
+
+enum SessionStatus {
+  IN_PROGRESS
+  COMPLETED
+  ABANDONED
+  EXPIRED
+}
+
+enum SessionReviewStatus {
+  OPEN
+  CLEARED
+  ACTION_TAKEN
+}
+
+enum ReportReason {
+  ERROR
+  AMBIGUITY
+  INAPPROPRIATE
+  MISSING_IMAGE
+  DUPLICATE
+}
+
+enum ReportStatus {
+  OPEN
+  RESOLVED
+  DISMISSED
+}
+
+model User {
+  id          String         @id @default(cuid())
+  tokenDigest String         @unique
+  createdAt   DateTime       @default(now())
+  profile     PlayerProfile?
+}
+
+model PlayerProfile {
+  id                 String                  @id @default(cuid())
+  userId             String                  @unique
+  nickname           String
+  nicknameNormalized String                  @unique
+  avatarKey          String
+  totalXp            Int                     @default(0)
+  isSuspended        Boolean                 @default(false)
+  moderationNote     String?
+  moderatedAt        DateTime?
+  createdAt          DateTime                @default(now())
+  updatedAt          DateTime                @updatedAt
+  user               User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sessions           GameSession[]
+  achievements       PlayerAchievement[]
+  dailyAttempts      DailyChallengeAttempt[]
+  reports            QuestionReport[]
+
+  @@index([isSuspended, createdAt])
+}
+
+model GameMode {
+  id             String        @id @default(cuid())
+  code           String        @unique
+  name           String
+  description    String?
+  isActive       Boolean       @default(true)
+  sortOrder      Int           @default(100)
+  accentColor    String        @default("#17623C")
+  artworkKey     String        @default("generic")
+  requiresMedia  Boolean       @default(false)
+  questions      Question[]
+  sessions       GameSession[]
+}
+
+model Category {
+  id        String     @id @default(cuid())
+  name      String     @unique
+  questions Question[]
+}
+
+model Question {
+  id          String                   @id @default(cuid())
+  modeId      String
+  categoryId  String
+  statement   String
+  explanation String?
+  difficulty  Difficulty
+  status      QuestionStatus           @default(DRAFT)
+  source      String?
+  mediaUrl    String?
+  mediaCredit String?
+  createdAt   DateTime                 @default(now())
+  updatedAt   DateTime                 @updatedAt
+  mode        GameMode                 @relation(fields: [modeId], references: [id])
+  category    Category                 @relation(fields: [categoryId], references: [id])
+  options     AnswerOption[]
+  sessions    GameSessionQuestion[]
+  challenges  DailyChallengeQuestion[]
+  reports     QuestionReport[]
+
+  @@index([modeId, status, difficulty])
+  @@index([status, difficulty])
+}
+
+model AnswerOption {
+  id         String   @id @default(cuid())
+  questionId String
+  label      String
+  isCorrect  Boolean  @default(false)
+  question   Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@index([questionId])
+}
+
+model GameSession {
+  id             String                 @id @default(cuid())
+  playerId       String
+  modeId         String
+  idempotencyKey String?
+  status         SessionStatus          @default(IN_PROGRESS)
+  score          Int                    @default(0)
+  correct        Int                    @default(0)
+  wrong          Int                    @default(0)
+  timedOut       Int                    @default(0)
+  responseMs     Int                    @default(0)
+  durationMs     Int                    @default(0)
+  xpEarned       Int                    @default(0)
+  startedAt      DateTime
+  expiresAt      DateTime
+  completedAt    DateTime?
+  reviewStatus   SessionReviewStatus @default(OPEN)
+  reviewedAt     DateTime?
+  reviewNote     String?
+  player         PlayerProfile          @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  mode           GameMode               @relation(fields: [modeId], references: [id])
+  questions      GameSessionQuestion[]
+  dailyAttempt   DailyChallengeAttempt?
+  achievements   PlayerAchievement[]
+
+  @@unique([playerId, idempotencyKey])
+  @@index([playerId, status, completedAt, id])
+  @@index([status, completedAt])
+  @@index([modeId])
+  @@index([reviewStatus, completedAt])
+}
+
+model GameSessionQuestion {
+  sessionId  String
+  questionId String
+  position   Int
+  snapshot   Json
+  openedAt   DateTime?
+  session    GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  question   Question    @relation(fields: [questionId], references: [id])
+  answer     GameAnswer?
+
+  @@id([sessionId, questionId])
+  @@unique([sessionId, position])
+  @@index([questionId])
+}
+
+model GameAnswer {
+  id              String              @id @default(cuid())
+  sessionId       String
+  questionId      String
+  requestedOption String?
+  selectedOption  String?
+  isCorrect       Boolean
+  timedOut        Boolean
+  responseMs      Int
+  pointsAwarded   Int
+  answeredAt      DateTime
+  question        GameSessionQuestion @relation(fields: [sessionId, questionId], references: [sessionId, questionId], onDelete: Cascade)
+
+  @@unique([sessionId, questionId])
+}
+
+model Achievement {
+  code    String              @id
+  name    String
+  players PlayerAchievement[]
+}
+
+model PlayerAchievement {
+  playerId  String
+  code      String
+  sessionId String
+  earnedAt  DateTime      @default(now())
+  player    PlayerProfile @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  badge     Achievement   @relation(fields: [code], references: [code])
+  session   GameSession   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@id([playerId, code])
+  @@index([sessionId])
+}
+
+model DailyChallenge {
+  date      String                   @id @db.VarChar(10)
+  questions DailyChallengeQuestion[]
+  attempts  DailyChallengeAttempt[]
+}
+
+model DailyChallengeQuestion {
+  date       String         @db.VarChar(10)
+  position   Int
+  questionId String
+  snapshot   Json
+  challenge  DailyChallenge @relation(fields: [date], references: [date])
+  question   Question       @relation(fields: [questionId], references: [id])
+
+  @@id([date, position])
+  @@unique([date, questionId])
+  @@index([questionId])
+}
+
+model DailyChallengeAttempt {
+  date      String         @db.VarChar(10)
+  playerId  String
+  sessionId String         @unique
+  challenge DailyChallenge @relation(fields: [date], references: [date])
+  player    PlayerProfile  @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  session   GameSession    @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@id([date, playerId])
+  @@index([playerId])
+}
+
+model QuestionReport {
+  id         String        @id @default(cuid())
+  playerId   String
+  questionId String
+  reason     ReportReason
+  details    String?
+  status     ReportStatus  @default(OPEN)
+  createdAt  DateTime      @default(now())
+  player     PlayerProfile @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  question   Question      @relation(fields: [questionId], references: [id])
+
+  @@unique([playerId, questionId, reason])
+  @@index([status, createdAt])
+  @@index([questionId])
+}
+
+model AdminAuditLog {
+  id        String   @id @default(cuid())
+  actor     String
+  action    String
+  entity    String
+  entityId  String
+  details   Json?
+  createdAt DateTime @default(now())
+
+  @@index([entity, entityId, createdAt])
+  @@index([createdAt])
+}
