@@ -3,7 +3,10 @@ import { ConfigService } from '@nestjs/config';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Prisma, PrismaClient } from './generated/prisma/client';
 
-export function postgresAdapter(connectionString: string) {
+export function postgresAdapter(
+  connectionString: string,
+  connectionTimeoutMillis = 5000,
+) {
   const schema =
     new URL(connectionString).searchParams.get('schema') ?? 'public';
   if (!/^[a-z_][a-z0-9_]*$/.test(schema)) {
@@ -14,7 +17,7 @@ export function postgresAdapter(connectionString: string) {
   return new PrismaPg(
     {
       connectionString,
-      connectionTimeoutMillis: 5000,
+      connectionTimeoutMillis,
       options: `-c search_path=${schema}`,
     },
     { schema },
